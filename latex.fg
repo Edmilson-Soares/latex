@@ -39,62 +39,61 @@ const _f = _native.api
 // certo (native/<so>-<arch>/...). Se faltar, o erro volta na primeira chamada.
 _native.autoload()
 
-let _last = nil
+let _last: map? = nil
 
 // O que foi detectado e carregado: { platform, os, file, path, loaded, error }.
-export fn nativeInfo() { return _native.info() }
+export fn nativeInfo(): map { return _native.info() }
 
 // Carrega a biblioteca nativa (native/<plataforma>/fogulatex, native/fogulatex,
 // o build do cargo, ou FOGU_LATEX_LIB). `path` força um arquivo ou pasta.
-export fn load(path = nil) {
+export fn load(path: str? = nil): (bool?, error) {
     return _native.load(path)
 }
 
 // Caminho da lib carregada (nil antes de load()).
-export fn libraryPath() { return _native.path }
+export fn libraryPath(): str? { return _native.path }
 
-export fn version() {
+export fn version(): (str?, error) {
     load()?
     return _native.text((b, n) => _f.flx_version(b, n))
 }
 
-fn _status(rc) { return _native.status(rc) }
+fn _status(rc: int): (bool?, error) { return _native.status(rc) }
 
 // O resultado (evento done) da última compilação/conversão, mesmo quando
 // falhou: { ok, error, output, log, errors, warnings, passes, pages, ... }.
-export fn lastResult() { return _last }
+export fn lastResult(): map? { return _last }
 
 // ---- ferramentas -----------------------------------------------------------
 
 // { platform, tools_dir, engines: [{ name, path, version, source }], helpers, converters }.
 // withVersion = true roda --version em cada uma (mais lento).
-export fn tools(withVersion = false) {
+export fn tools(withVersion: bool = false): (map?, error) {
     load()?
-    let flag = 0
-    if withVersion { flag = 1 }
+    const flag = withVersion ? 1 : 0
     return _native.json((b, n) => _f.flx_tools(flag, b, n))
 }
 
 // Motores TeX encontrados, na ordem de preferência: [{ name, path, ... }].
-export fn engines() {
+export fn engines(): (list?, error) {
     const t = tools()?
     return t.engines, nil
 }
 
 // Nome do motor que compile() vai usar (tectonic, pdflatex...), ou nil.
-export fn engine() {
+export fn engine(): (str?, error) {
     const list = engines()?
     if len(list) == 0 { return nil, nil }
     return list[0].name, nil
 }
 
-export fn hasEngine() {
+export fn hasEngine(): (bool?, error) {
     const e = engine()?
     return e != nil, nil
 }
 
 // Lê um log do TeX (texto): { errors: [{ message, file, line }], warnings, rerun, overfull, underfull }.
-export fn parseLog(text) {
+export fn parseLog(text: any): (map?, error) {
     load()?
     return _native.json((b, n) => _f.flx_log_parse(str(text), b, n))
 }
@@ -104,14 +103,14 @@ export fn parseLog(text) {
 // Um trabalho da lib (compilar, instalar, converter) rodando em thread
 // própria. events()/wait() recebem os eventos; o último é `done`.
 export struct Job {
-    handle = 0
-    kind = ""
-    done = nil
-    onEvent = nil
-    onOutput = nil
-    _pump = nil
+    handle: int = 0
+    kind: str = ""
+    done: map? = nil
+    onEvent: fn? = nil
+    onOutput: fn? = nil
+    _pump: Pump? = nil
 
-    new(handle, kind, onEvent = nil, onOutput = nil) {
+    new(handle: int, kind: str, onEvent: fn? = nil, onOutput: fn? = nil) {
         this.handle = handle
         this.kind = kind
         this.onEvent = onEvent
@@ -119,11 +118,11 @@ export struct Job {
         this._pump = new Pump()
     }
 
-    finished() { return this.done != nil }
+    finished(): bool { return this.done != nil }
 
     // Até `max` eventos que chegarem em timeoutMs (duração ou ms; -1 = sem
     // limite), esperando em fatias (as outras tarefas fg continuam rodando).
-    events(timeoutMs = 0, max = 64) {
+    events(timeoutMs: duration | int | nil = 0, max: int = 64): (list?, error) {
         if this.handle == 0 { return [], nil }
         const h = this.handle
         const evs = this._pump.wait(ms(timeoutMs),
@@ -139,7 +138,7 @@ export struct Job {
     // Espera o job terminar (até timeout; -1 = sem limite), entregando os
     // eventos a onEvent(ev) e as linhas de saída a onOutput(line, ev).
     // Devolve o evento done.
-    wait(timeout = -1) {
+    wait(timeout: duration | int | nil = -1): (map?, error) {
         const limit = ms(timeout)
         const deadline = time.monotonic() + float(limit) / 1000.0
         while this.done == nil {
@@ -156,7 +155,7 @@ export struct Job {
     }
 
     // O evento done se o job já terminou, senão nil (não espera).
-    result() {
+    result(): (map?, error) {
         if this.done != nil { return this.done, nil }
         const s = _native.text((b, n) => _f.flx_result(this.handle, b, n))?
         if s == "" { return nil, nil }
@@ -165,9 +164,9 @@ export struct Job {
     }
 
     // Mata o processo em execução.
-    cancel() { return _status(_f.flx_cancel(this.handle)) }
+    cancel(): (bool?, error) { return _status(_f.flx_cancel(this.handle)) }
 
-    close() {
+    close(): (bool?, error) {
         if this.handle == 0 { return true, nil }
         const rc = _f.flx_close(this.handle)
         this.handle = 0
@@ -178,11 +177,11 @@ export struct Job {
 
 // Roda um job até o fim e devolve o done; em falha devolve o erro (o done
 // fica em lastResult()).
-fn _runJob(kind, handle, options) {
+fn _runJob(kind: str, handle: int, options: map): (map?, error) {
     if handle < 0 { return nil, _native.lastError() }
     const job = new Job(handle, kind, options.get("onEvent"), options.get("onOutput"))
-    const [done, err] = job.wait(options.get("wait") ?? -1)
-    job.close()
+    defer job.close()
+    const done, err = job.wait(options.get("wait") ?? -1)
     if err != nil { return nil, err }
     _last = done
     if done.ok != true {
@@ -202,7 +201,7 @@ const _KEYS = {
     untrusted: "untrusted", clean: "clean",
 }
 
-fn _compileOpts(options) {
+fn _compileOpts(options: map): map {
     const o = {}
     for k, v in options {
         const t = _KEYS.get(k)
@@ -227,7 +226,7 @@ fn _compileOpts(options) {
 //   onOutput      (line, ev) => ... recebe cada linha do motor; onEvent(ev) todos os eventos
 // Em erro de compilação devolve o erro (com arquivo:linha) e o resultado
 // completo fica em lastResult().
-export fn compile(source, options = {}) {
+export fn compile(source: any, options: map = {}): (map?, error) {
     load()?
     const o = _compileOpts(options)
     o.source = str(source)
@@ -235,7 +234,7 @@ export fn compile(source, options = {}) {
 }
 
 // Compila um arquivo .tex (a pasta dele é a pasta de trabalho; outdir padrão = a mesma).
-export fn compileFile(file, options = {}) {
+export fn compileFile(file: any, options: map = {}): (map?, error) {
     load()?
     const o = _compileOpts(options)
     o.file = str(file)
@@ -243,7 +242,7 @@ export fn compileFile(file, options = {}) {
 }
 
 // Como compile(), mas devolve o Job sem esperar (use job.events()/wait()).
-export fn start(options = {}) {
+export fn start(options: map = {}): (Job?, error) {
     load()?
     const o = _compileOpts(options)
     if options.has("source") { o.source = str(options.source) }
@@ -260,7 +259,7 @@ export fn start(options = {}) {
 // options: version ("0.17.0"), dir, url, force, timeout, onProgress(ev) com
 // { bytes, total }. Na primeira compilação o Tectonic baixa os pacotes LaTeX
 // que o documento usa (precisa de internet; depois ficam no cache).
-export fn install(options = {}) {
+export fn install(options: map = {}): (str?, error) {
     load()?
     const o = {}
     for k in ["version", "dir", "url", "force"] {
@@ -279,7 +278,7 @@ export fn install(options = {}) {
 }
 
 // Garante um motor: devolve o nome do instalado, ou baixa o Tectonic.
-export fn ensureEngine(options = {}) {
+export fn ensureEngine(options: map = {}): (str?, error) {
     const e = engine()?
     if e != nil { return e, nil }
     install(options)?
@@ -289,13 +288,13 @@ export fn ensureEngine(options = {}) {
 // ---- PDF -------------------------------------------------------------------
 
 // { pages, version, size, title, author, subject, keywords, creator, producer, page_sizes: [[w, h] pt], encrypted }
-export fn pdfInfo(path) {
+export fn pdfInfo(path: any): (map?, error) {
     load()?
     return _native.json((b, n) => _f.flx_pdf_info(str(path), b, n))
 }
 
 // Texto do PDF (páginas 1-based em `pages`; [] = todas), páginas separadas por "\f".
-export fn pdfText(path, pages = []) {
+export fn pdfText(path: any, pages: list<int> = []): (str?, error) {
     load()?
     return _native.text((b, n) => _f.flx_pdf_text(str(path), json.stringify(pages), b, n))
 }
@@ -304,7 +303,7 @@ export fn pdfText(path, pages = []) {
 // pdftocairo, dvisvgm, pdftotext...). options: to ("png" | "jpg" | "svg" |
 // "txt" | "ps"), outdir, prefix, dpi (150), pages [..], tool, timeout.
 // Devolve a lista de arquivos gerados.
-export fn convert(input, options = {}) {
+export fn convert(input: any, options: map = {}): (list?, error) {
     load()?
     const o = { input: str(input) }
     for k in ["to", "outdir", "prefix", "dpi", "pages", "tool"] {
@@ -317,20 +316,20 @@ export fn convert(input, options = {}) {
 }
 
 // Conversores de PDF encontrados: [{ name, path }].
-export fn converters() {
+export fn converters(): (list?, error) {
     const t = tools()?
     return t.converters, nil
 }
 
 // Há ferramenta para convert(..., { to }) gerar esse formato ("png", "jpg", "svg", "txt", "ps")?
-export fn canConvert(to) {
+export fn canConvert(to: str): (bool?, error) {
     const t = tools()?
     return len(t.formats.get(to) ?? []) > 0, nil
 }
 
 // ---- texto e documentos ----------------------------------------------------
 
-const _ESC = {}
+const _ESC: map<str, str> = {}
 _ESC["\\"] = "\\textbackslash{}"
 _ESC["{"] = "\\{"
 _ESC["}"] = "\\}"
@@ -343,50 +342,49 @@ _ESC["%"] = "\\%"
 _ESC["~"] = "\\textasciitilde{}"
 
 // Escapa texto comum para LaTeX (\ { } $ & # ^ _ % ~).
-export fn escape(text) {
+export fn escape(text: any): str {
     const out = []
     for ch in str(text) { out.push(_ESC.get(ch) ?? ch) }
     return out.join("")
 }
 
 // \cmd{arg}
-fn _cmd(name, arg) { return "\\" + name + "{" + arg + "}" }
+fn _cmd(name: str, arg: str): str { return "\\" + name + "{" + arg + "}" }
 
 // Trechos LaTeX para usar dentro de raw(): referências, citações, notas...
 //   doc.raw(`Veja a tabela ${latex.ref("tab:compras")}${latex.footnote("Nota.")}.`)
-export fn ref(label) { return _cmd("ref", str(label)) }
-export fn pageref(label) { return _cmd("pageref", str(label)) }
-export fn cite(key) { return _cmd("cite", str(key)) }
-export fn footnote(text) { return _cmd("footnote", escape(text)) }
-export fn bold(text) { return _cmd("textbf", escape(text)) }
-export fn italic(text) { return _cmd("textit", escape(text)) }
-export fn mono(text) { return _cmd("texttt", escape(text)) }
-export fn url(address) { return _cmd("url", str(address)) }
-export fn href(address, text) { return "\\href{" + str(address) + "}{" + escape(text) + "}" }
+export fn ref(label: any): str { return _cmd("ref", str(label)) }
+export fn pageref(label: any): str { return _cmd("pageref", str(label)) }
+export fn cite(key: any): str { return _cmd("cite", str(key)) }
+export fn footnote(text: any): str { return _cmd("footnote", escape(text)) }
+export fn bold(text: any): str { return _cmd("textbf", escape(text)) }
+export fn italic(text: any): str { return _cmd("textit", escape(text)) }
+export fn mono(text: any): str { return _cmd("texttt", escape(text)) }
+export fn url(address: any): str { return _cmd("url", str(address)) }
+export fn href(address: any, text: any): str { return "\\href{" + str(address) + "}{" + escape(text) + "}" }
 // \index{termo} (índice remissivo; requer index: true no Document). "termo!sub" cria um subitem.
-export fn indexEntry(term) { return _cmd("index", str(term)) }
+export fn indexEntry(term: any): str { return _cmd("index", str(term)) }
 
 // Texto comum escapado, ou LaTeX cru quando começa com "\" (ex. "\today",
 // "\textbf{x}") — para title, author e date.
-fn _textOrTex(v) {
+fn _textOrTex(v: any): str {
     const s = str(v)
-    if s.starts_with("\\") { return s }
-    return escape(s)
+    return s.starts_with("\\") ? s : escape(s)
 }
 
 // \cmd[opts]{arg}
-fn _cmdOpt(name, opts, arg) {
+fn _cmdOpt(name: str, opts: str?, arg: str): str {
     if opts == nil || opts == "" { return _cmd(name, arg) }
     return "\\" + name + "[" + opts + "]{" + arg + "}"
 }
 
 // Um Document novo (o Fogu não permite `new modulo.Struct`; para usar `new
 // Document(...)` importe o struct: import { Document } from "./latex.fg").
-export fn document(options = {}) { return new Document(options) }
+export fn document(options: map = {}): Document { return new Document(options) }
 
 // Códigos de idioma -> nome da língua no babel (hifenização, \today, "Capítulo",
 // "Tabela"...). Outros valores são passados ao babel como estão ("ngerman").
-const _BABEL = {
+const _BABEL: map<str, str> = {
     "pt-BR": "brazil", "pt-br": "brazil", "br": "brazil", "brazil": "brazil",
     "pt-PT": "portuguese", "pt-pt": "portuguese", "pt": "portuguese", "portuguese": "portuguese", "portuges": "portuguese",
     "en": "english", "en-US": "american", "en-GB": "british",
@@ -394,7 +392,7 @@ const _BABEL = {
 }
 
 // Nome babel de um código de idioma ("pt-BR" -> "brazil", "pt-PT" -> "portuguese").
-export fn babelName(lang) { return _BABEL.get(str(lang)) ?? str(lang) }
+export fn babelName(lang: any): str { return _BABEL.get(str(lang)) ?? str(lang) }
 
 // Monta um documento LaTeX por partes e compila. Texto comum passa por
 // escape(); raw() e preamble() entram como estão.
@@ -402,17 +400,17 @@ export fn babelName(lang) { return _BABEL.get(str(lang)) ?? str(lang) }
 //   doc.section("Introdução").text("Olá, 100% Fogu & LaTeX.").input("cap1")
 //   const r = doc.compile({ outdir: "out", jobname: "relatorio", files: { "cap1.tex": "..." } })?
 export struct Document {
-    class = "article"
-    classOptions = ""
-    title = nil
-    author = nil
-    date = nil
-    _packages = nil
-    _preamble = nil
-    _body = nil
+    class: str = "article"
+    classOptions: str = ""
+    title: any = nil
+    author: any = nil
+    date: any = nil
+    _packages: list<str>? = nil
+    _preamble: list<str>? = nil
+    _body: list<str>? = nil
 
-    index = false
-    hyperref = nil
+    index: bool = false
+    hyperref: any = nil
 
     // options:
     //   class         "article" (padrão), "report"/"book" (com chapter()), "beamer"...; classOptions "a4paper,12pt"
@@ -422,7 +420,7 @@ export struct Document {
     //   hyperref      true ou { colorlinks: true, ... } -> \usepackage[hidelinks,pdftitle=...]{hyperref} (links no sumário, \url, \href, título no PDF)
     //   index         true -> \usepackage{makeidx}\makeindex; use indexEntry() no texto e printIndex() no fim
     //   preamble      texto cru no preâmbulo
-    new(options = {}) {
+    new(options: map = {}) {
         this.class = options.get("class") ?? "article"
         this.classOptions = options.get("classOptions") ?? ""
         this.title = options.get("title")
@@ -435,8 +433,7 @@ export struct Document {
         this._body = []
         const lang = options.get("lang")
         if lang != nil {
-            let langs = lang
-            if typeof(lang) != "list" { langs = [lang] }
+            const langs = typeof(lang) == "list" ? lang : [lang]
             this.usePackage("babel", langs.map(babelName).join(","))
         }
         for p in options.get("packages") ?? [] {
@@ -449,7 +446,7 @@ export struct Document {
 
     // \usepackage[...]{hyperref}, sempre por último (como o hyperref pede), com o
     // título e o autor do documento nos metadados do PDF.
-    _hyperref() {
+    _hyperref(): str? {
         if this.hyperref == nil || this.hyperref == false { return nil }
         const opts = ["hidelinks"]
         if typeof(this.hyperref) == "map" {
@@ -465,135 +462,132 @@ export struct Document {
     // ---- estrutura ----
 
     // \tableofcontents (sumário/índice de capítulos e seções; a lib roda os passes extras).
-    toc() {
+    toc(): Document {
         this._body.push("\\tableofcontents")
         return this
     }
 
-    listOfFigures() {
+    listOfFigures(): Document {
         this._body.push("\\listoffigures")
         return this
     }
 
-    listOfTables() {
+    listOfTables(): Document {
         this._body.push("\\listoftables")
         return this
     }
 
     // \part{title} (book/report) — starred = sem numeração.
-    part(title, starred = false) {
-        let name = "part"
-        if starred { name = "part*" }
+    part(title: any, starred: bool = false): Document {
+        const name = starred ? "part*" : "part"
         this._body.push(_cmd(name, escape(title)))
         return this
     }
 
     // \chapter{title} (classes report e book; em article vira \section).
-    chapter(title, starred = false) {
+    chapter(title: any, starred: bool = false): Document {
         if this.class != "report" && this.class != "book" && this.class != "memoir" && this.class != "scrreprt" && this.class != "scrbook" {
             return this.section(title, 1, starred)
         }
-        let name = "chapter"
-        if starred { name = "chapter*" }
+        const name = starred ? "chapter*" : "chapter"
         this._body.push(_cmd(name, escape(title)))
         return this
     }
 
     // \begin{abstract} ... \end{abstract} (resumo; texto escapado).
-    abstract(text) { return this.env("abstract", escape(text)) }
+    abstract(text: any): Document { return this.env("abstract", escape(text)) }
 
     // \appendix: daqui em diante os capítulos/seções são apêndices (A, B...).
-    appendix() {
+    appendix(): Document {
         this._body.push("\\appendix")
         return this
     }
 
     // \label{name} logo após a seção/figura/tabela anterior; use latex.ref(name) em raw().
-    label(name) {
+    label(name: any): Document {
         this._body.push(_cmd("label", str(name)))
         return this
     }
 
     // \printindex (índice remissivo; requer index: true e indexEntry() no texto).
-    printIndex() {
+    printIndex(): Document {
         this._body.push("\\printindex")
         return this
     }
 
     // Código tal e qual (verbatim).
-    code(text) {
+    code(text: any): Document {
         this._body.push("\\begin{verbatim}\n" + str(text) + "\n\\end{verbatim}")
         return this
     }
 
     // Citação em bloco (texto escapado).
-    quote(text) { return this.env("quote", escape(text)) }
+    quote(text: any): Document { return this.env("quote", escape(text)) }
 
     // Conteúdo cru centralizado.
-    center(tex) { return this.env("center", str(tex)) }
+    center(tex: any): Document { return this.env("center", str(tex)) }
 
     // Espaço vertical: "1cm", "2em"...
-    vspace(length) {
+    vspace(length: any): Document {
         this._body.push(_cmd("vspace", str(length)))
         return this
     }
 
     // Linha horizontal.
-    rule() {
+    rule(): Document {
         this._body.push("\\noindent\\rule{\\textwidth}{0.4pt}")
         return this
     }
 
-    pageBreak() { return this.newpage() }
+    pageBreak(): Document { return this.newpage() }
 
     // \usepackage[opts]{name}
-    usePackage(name, opts = nil) {
+    usePackage(name: str, opts: str? = nil): Document {
         this._packages.push(_cmdOpt("usepackage", opts, name))
         return this
     }
 
     // Linha no preâmbulo (antes de \begin{document}), sem escape.
-    preamble(tex) {
+    preamble(tex: any): Document {
         this._preamble.push(str(tex))
         return this
     }
 
     // LaTeX cru no corpo.
-    raw(tex) {
+    raw(tex: any): Document {
         this._body.push(str(tex))
         return this
     }
 
     // Texto comum (escapado); cada chamada é um parágrafo.
-    text(s) {
+    text(s: any): Document {
         this._body.push(escape(s) + "\n")
         return this
     }
 
     // \section (level 1), \subsection (2), \subsubsection (3), \paragraph (4). starred = sem numeração.
-    section(title, level = 1, starred = false) {
+    section(title: any, level: int = 1, starred: bool = false): Document {
         const names = ["section", "subsection", "subsubsection", "paragraph"]
         let idx = level - 1
         if idx < 0 { idx = 0 }
         if idx > 3 { idx = 3 }
-        let name = names[idx]
-        if starred { name = name + "*" }
+        const name = starred ? names[idx] + "*" : names[idx]
         this._body.push(_cmd(name, escape(title)))
         return this
     }
 
     // \begin{env}[opts] ... \end{env} com o conteúdo (cru).
-    env(name, content, opts = nil) {
+    env(name: str, content: any, opts: str? = nil): Document {
         let open = "\\begin{" + name + "}"
         if opts != nil && opts != "" { open = open + "[" + opts + "]" }
         this._body.push(open + "\n" + str(content) + "\n\\end{" + name + "}")
         return this
     }
 
-    itemize(items) { return this._list("itemize", items) }
-    enumerate(items) { return this._list("enumerate", items) }
+    itemize(items: list): Document { return this._list("itemize", items) }
+    enumerate(items: list): Document { return this._list("enumerate", items) }
 
-    _list(kind, items) {
+    _list(kind: str, items: list): Document {
         const lines = []
         for it in items { lines.push("  \\item " + escape(it)) }
         return this.env(kind, lines.join("\n"))
@@ -602,17 +596,13 @@ export struct Document {
     // Tabela: rows = lista de listas (células escapadas; use raw: true para
     // LaTeX nas células). options: header (true: a 1ª linha em negrito com
     // \hline), align ("lcr"; padrão: tudo "l"), caption, label, booktabs (false).
-    table(rows, options = {}) {
+    table(rows: list<list>, options: map = {}): Document {
         if len(rows) == 0 { return this }
         const cols = len(rows[0])
-        let align = options.get("align")
-        if align == nil { align = "l".repeat(cols) }
+        const align = options.get("align") ?? "l".repeat(cols)
         const header = options.get("header") ?? true
         const rawCells = options.get("raw") ?? false
-        const cell = (c) => {
-            if rawCells { return str(c) }
-            return escape(c)
-        }
+        const cell = (c) => rawCells ? str(c) : escape(c)
         const lines = ["\\begin{tabular}{" + align + "}", "\\hline"]
         for i, row in rows {
             let cells = row.map(cell)
@@ -635,7 +625,7 @@ export struct Document {
     }
 
     // \includegraphics[width=...]{path} (requer graphicx). options: width ("0.8\textwidth"), caption, label.
-    image(path, options = {}) {
+    image(path: any, options: map = {}): Document {
         const width = options.get("width") ?? "0.8\\textwidth"
         const inc = _cmdOpt("includegraphics", "width=" + width, str(path))
         const caption = options.get("caption")
@@ -650,37 +640,37 @@ export struct Document {
     }
 
     // Matemática: $expr$ ou, com display = true, \[ expr \].
-    math(expr, display = false) {
+    math(expr: any, display: bool = false): Document {
         if display { this._body.push("\\[ " + str(expr) + " \\]") } else { this._body.push("$" + str(expr) + "$") }
         return this
     }
 
     // \input{file} — importa outro .tex (da pasta do documento ou de `inputs`).
-    input(file) {
+    input(file: any): Document {
         this._body.push(_cmd("input", str(file)))
         return this
     }
 
     // \include{file} (começa em página nova).
-    include(file) {
+    include(file: any): Document {
         this._body.push(_cmd("include", str(file)))
         return this
     }
 
-    newpage() {
+    newpage(): Document {
         this._body.push("\\newpage")
         return this
     }
 
     // \bibliographystyle{style} + \bibliography{file} (bibtex).
-    bibliography(file, style = "plain") {
+    bibliography(file: any, style: str = "plain"): Document {
         this._body.push(_cmd("bibliographystyle", style))
         this._body.push(_cmd("bibliography", str(file)))
         return this
     }
 
     // O texto LaTeX completo.
-    build() {
+    build(): str {
         const out = [_cmdOpt("documentclass", this.classOptions, this.class)]
         for p in this._packages { out.push(p) }
         const hyper = this._hyperref()
@@ -700,5 +690,5 @@ export struct Document {
     save(path) { return fs.writeText(str(path), this.build()) }
 
     // Compila (as mesmas options de latex.compile).
-    compile(options = {}) { return compile(this.build(), options) }
+    compile(options: map = {}): (map?, error) { return compile(this.build(), options) }
 }

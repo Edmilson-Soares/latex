@@ -9,7 +9,7 @@ import fs from "fogu:fs"
 import image from "fogu:image"
 
 // Uma imagem para importar no PDF (qualquer PNG/JPG/PDF serve).
-fn makeLogo(path) {
+fn makeLogo(path: str) {
     const img = image.new(400, 200, "#1e293b")
     img.rect(20, 20, 160, 160, { fill: "#f97316", radius: 24 })
     img.circle(300, 100, 70, { stroke: "white", width: 6 })
@@ -17,7 +17,7 @@ fn makeLogo(path) {
     return img.save(path)
 }
 
-fn main() {
+fn main(): (bool?, error) {
     print(`fogulatex ${latex.version()?}`)
     const t = latex.tools()?
     if len(t.engines) == 0 {
@@ -80,7 +80,7 @@ fn main() {
             if line.starts_with("!") || line.contains("Warning") { print(`  ${line}`) }
         },
     })
-    const [r, err] = result
+    const r, err = result
     if err != nil {
         print(`erro: ${err.message}`)
         const last = latex.lastResult()
@@ -96,8 +96,7 @@ fn main() {
     const info = latex.pdfInfo(r.output)?
     print(`título no PDF: ${info.title}, produzido por ${info.producer}`)
     const text = latex.pdfText(r.output, [2])?
-    let cut = len(text)
-    if cut > 80 { cut = 80 }
+    const cut = len(text) > 80 ? 80 : len(text)
     print(`texto da 2ª página (sumário): ${text.slice(0, cut)}...`)
 
     if latex.canConvert("png")? {
@@ -109,5 +108,5 @@ fn main() {
     return true, nil
 }
 
-const [_ok, err] = main()
+const _ok, err = main()
 if err != nil { print(`erro: ${err.message}`) }

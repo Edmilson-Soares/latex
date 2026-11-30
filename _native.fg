@@ -1,5 +1,5 @@
 // _native.fg — carrega a parte nativa (cdylib Rust) de uma lib Fogu e
-// conversa com ela pelo fogu:ffi. Requer o Fogu 0.8.0 ou mais novo (MIN_FOGU).
+// conversa com ela pelo fogu:ffi. Requer o Fogu 0.8.7 ou mais novo (MIN_FOGU).
 // O mesmo arquivo é usado por todas as libs deste repositório.
 //
 // Instalação: os binários de cada plataforma vão no próprio repositório git
@@ -31,6 +31,10 @@
 // busca de nome por chamada —, então os laços de *_status/*_poll são baratos;
 // os nomes de tipo do Go (int32, uint8, float64...) também valem nas
 // assinaturas, ao lado de i32/u8/f64.
+//
+// Fogu 0.8.7+: as funções e structs deste arquivo têm anotações de tipo
+// (verificadas na entrada e na saída de cada chamada, e pelo `fogu check`),
+// e as saídas pelo sink usam defer para limpar o estado em qualquer saída.
 import ffi from "fogu:ffi"
 import fs from "fogu:fs"
 import json from "fogu:json"
@@ -40,15 +44,15 @@ import time from "fogu:time"
 
 // Quanto uma espera nativa pode bloquear antes de devolver a vez às tarefas fg
 // (o mesmo valor do pacote oficial `hardware`).
-export const SLICE_MS = 10
+export const SLICE_MS: int = 10
 
 // Versão mínima do Fogu para as libs deste repositório.
-export const MIN_FOGU = "0.8.0"
+export const MIN_FOGU: str = "0.8.7"
 
-fn _ver(v) {
-    const out = []
+fn _ver(v: any): list<int> {
+    const out: list<int> = []
     for p in str(v ?? "0").split("-")[0].split(".") {
-        const [n, _e] = int(p)
+        const n, _e = int(p)
         out.push(n ?? 0)
     }
     while len(out) < 3 { out.push(0) }
@@ -56,7 +60,7 @@ fn _ver(v) {
 }
 
 // true se a versão do Fogu em execução é >= min.
-export fn fogu_ok(min = MIN_FOGU) {
+export fn fogu_ok(min: str = MIN_FOGU): bool {
     const a = _ver(Fogu.version)
     const b = _ver(min)
     for i in 0..3 {
@@ -65,30 +69,30 @@ export fn fogu_ok(min = MIN_FOGU) {
     return true
 }
 
-let _coop = true
+let _coop: bool = true
 
 // setCooperative(on): true (padrão) espera em fatias de SLICE_MS e cede a vez
 // entre elas (as outras tarefas fg continuam rodando); false espera direto na
 // lib nativa (menor latência para laços apertados, mas congela as outras
 // tarefas até o evento chegar ou o tempo acabar).
-export fn setCooperative(on) {
+export fn setCooperative(on: any): nil {
     _coop = on != false && on != nil
     return nil
 }
 
-export fn cooperative() { return _coop }
+export fn cooperative(): bool { return _coop }
 
 // Cede a vez às outras tarefas fg. time.delay(0ms) só roda as tarefas prontas;
 // 1ms também acorda as que estão num delay/sleep vencido.
-export fn yieldNow() {
+export fn yieldNow(): nil {
     time.delay(1ms)
     return nil
 }
 
 // Quanto esperar na próxima chamada nativa: uma fatia (modo cooperativo) ou
 // tudo o que falta; 0 quando o tempo acabou. timeoutMs < 0 = sem limite.
-export fn sliceFor(timeoutMs, deadline) {
-    let left = 2147483647
+export fn sliceFor(timeoutMs: int, deadline: float): int {
+    let left: int = 2147483647
     if timeoutMs >= 0 {
         left = int((deadline - time.monotonic()) * 1000.0)
         if left < 0 { left = 0 }
@@ -98,7 +102,7 @@ export fn sliceFor(timeoutMs, deadline) {
 }
 
 // Prazo (time.monotonic) de uma espera de timeoutMs.
-export fn deadlineOf(timeoutMs) {
+export fn deadlineOf(timeoutMs: int): float {
     return time.monotonic() + float(timeoutMs) / 1000.0
 }
 
@@ -106,7 +110,7 @@ export fn deadlineOf(timeoutMs) {
 // espera no máximo sliceMs e devolve o resultado, ou nil/[] se nada chegou —
 // até ter um resultado ou timeoutMs acabar (-1 = sem limite), cedendo a vez às
 // tarefas fg entre as tentativas. Devolve o resultado ou nil.
-export fn waitLoop(timeoutMs, attempt) {
+export fn waitLoop(timeoutMs: int, attempt: fn): (any, error) {
     const deadline = deadlineOf(timeoutMs)
     while true {
         const r = attempt(sliceFor(timeoutMs, deadline))?
@@ -120,31 +124,30 @@ export fn waitLoop(timeoutMs, attempt) {
 const _ARCHS = { x86_64: "x64", amd64: "x64", aarch64: "arm64", arm64: "arm64", x86: "x86", i686: "x86", i386: "x86", arm: "armv7", armv7: "armv7" }
 
 // Plataforma no formato dos targets do Fogu: windows-x64, linux-arm64, macos-arm64...
-export fn platform() {
+export fn platform(): str {
     const arch = system.info.arch
     return `${system.info.os}-${_ARCHS.get(arch) ?? arch}`
 }
 
 // Duração (5s, 200ms) ou número de ms -> ms (int). -1 = sem limite.
-export fn ms(timeout) {
+export fn ms(timeout: duration | int | float | nil): int {
     if timeout == nil { return -1 }
-    if typeof(timeout) == "duration" { return int(timeout.ms) }
-    return int(timeout)
+    return typeof(timeout) == "duration" ? int(timeout.ms) : int(timeout)
 }
 
-fn _env(name) {
+fn _env(name: str): str? {
     const v = Fogu.env[name]
     if v == nil || v == "" { return nil }
     return v
 }
 
-fn _clean(p) {
+fn _clean(p: str): str {
     if p.starts_with("//?/") || p.starts_with("\\\\?\\") { return p.slice(4) }
     return p
 }
 
 // Bytes para passar como "buffer": aceita buffer, str ou lista de bytes.
-export fn mem(data) {
+export fn mem(data: buffer | str | list | nil): (any, int) {
     const b = bytes(data)
     const m = ffi.alloc(len(b) + 1)
     if len(b) > 0 { m.write(0, b) }
@@ -152,21 +155,21 @@ export fn mem(data) {
 }
 
 export struct Native {
-    pkg = ""
-    name = ""
-    prefix = ""
-    envVar = ""
-    sigs = nil
-    api = nil
-    path = nil
-    oses = nil
-    loadError = nil
-    _lib = nil
-    _box = nil
-    _sink = nil
+    pkg: str = ""
+    name: str = ""
+    prefix: str = ""
+    envVar: str = ""
+    sigs: map? = nil
+    api: map? = nil
+    path: str? = nil
+    oses: list<str>? = nil
+    loadError: error = nil
+    _lib: any = nil
+    _box: map? = nil
+    _sink: any = nil
 
     // oses: sistemas suportados (["windows"], ["windows", "linux"]...); nil = todos.
-    new(pkg, name, prefix, sigs, envVar = "", oses = nil) {
+    new(pkg: str, name: str, prefix: str, sigs: map, envVar: str = "", oses: list<str>? = nil) {
         this.pkg = pkg
         this.name = name
         this.prefix = prefix
@@ -176,26 +179,25 @@ export struct Native {
         this.api = {}
     }
 
-    loaded() { return this.path != nil }
+    loaded(): bool { return this.path != nil }
 
     // Chamado no import da lib: reconhece o sistema e a arquitetura e já abre
     // o binário certo (native/<so>-<arch>/...). Não para o programa se falhar:
     // o erro fica em loadError e volta na primeira chamada que precisar da lib.
-    autoload() {
-        const [_ok, err] = this.load()
+    autoload(): Native {
+        const _ok, err = this.load()
         this.loadError = err
         return this
     }
 
     // { platform, os, file, path, loaded, error } — o que foi detectado e carregado.
-    info() {
-        let msg = nil
-        if this.loadError != nil { msg = this.loadError.message }
+    info(): map {
+        const msg = this.loadError != nil ? this.loadError.message : nil
         return { platform: platform(), os: system.info.os, file: this.fileName(), path: this.path, loaded: this.path != nil, error: msg }
     }
 
     // Nome do arquivo nesta plataforma: fogussh.dll, libfogussh.so, libfogussh.dylib.
-    fileName() {
+    fileName(): str {
         if ffi.suffix == ".dll" { return this.name + ffi.suffix }
         return "lib" + this.name + ffi.suffix
     }
@@ -203,10 +205,10 @@ export struct Native {
     // Onde a lib é procurada, em ordem: o caminho dado, a variável de ambiente,
     // o projeto em execução (native/<plataforma>/, native/, o build do cargo),
     // um pacote copiado em fogu_modules/ e os pacotes instalados com `fogu add`.
-    candidates(explicit = nil) {
+    candidates(explicit: str? = nil): list<str> {
         const file = this.fileName()
         const plat = platform()
-        const out = []
+        const out: list<str> = []
         const add = (p) => {
             if p == nil { return }
             if fs.isDir(p) { out.push(path.join(p, file)) } else { out.push(p) }
@@ -231,7 +233,7 @@ export struct Native {
     }
 
     // Abre a lib (uma vez), declara as funções e registra o sink.
-    load(explicit = nil) {
+    load(explicit: str? = nil): (bool?, error) {
         if this.path != nil { return true, nil }
         if !fogu_ok() {
             return nil, error(`${this.pkg}: requer o Fogu ${MIN_FOGU} ou mais novo (este é o ${Fogu.version ?? "?"}); atualize o Fogu`)
@@ -245,11 +247,11 @@ export struct Native {
                 if !tried.contains(p) { tried.push(p) }
                 continue
             }
-            const [lib, err] = ffi.open(p)
+            const lib, err = ffi.open(p)
             if err != nil { return nil, error(`${this.pkg}: não foi possível carregar ${p}: ${err.message}`) }
             this._lib = lib
             this.path = p
-            const [_d, derr] = this._bind(this.sigs)
+            const _d, derr = this._bind(this.sigs)
             if derr != nil {
                 this.path = nil
                 this._lib = nil
@@ -272,15 +274,15 @@ export struct Native {
 
     // Declara mais funções (para módulos que dividem a mesma lib nativa, como
     // tela.fg e som.fg do hdmi). Antes do load só as guarda; depois, já as liga.
-    declare(sigs) {
+    declare(sigs: map): (bool?, error) {
         for fname, sig in sigs { this.sigs[fname] = sig }
         if this._lib != nil { return this._bind(sigs) }
         return true, nil
     }
 
-    _bind(sigs) {
+    _bind(sigs: map): (bool?, error) {
         for fname, sig in sigs {
-            const [f, ferr] = this._lib.func(fname, sig[0], sig[1])
+            const f, ferr = this._lib.func(fname, sig[0], sig[1])
             if ferr != nil { return nil, error(`${this.pkg}: ${this.path} não tem ${fname} (lib antiga? rode o build:native): ${ferr.message}`) }
             this.api[fname] = f
         }
@@ -288,13 +290,13 @@ export struct Native {
     }
 
     // Garante a lib carregada (para funções sem tratamento de erro).
-    ensure() {
+    ensure(): (bool?, error) {
         if this.path == nil { this.load()? }
         return true, nil
     }
 
     // Última mensagem de erro da lib, como error.
-    lastError() {
+    lastError(): error {
         this._box.raw = false
         this._box.text = nil
         this.api[this.prefix + "_last_error"](nil, 0)
@@ -302,53 +304,60 @@ export struct Native {
     }
 
     // rc < 0 -> erro da lib; senão true.
-    status(rc) {
+    status(rc: int): (bool?, error) {
         if rc < 0 { return nil, this.lastError() }
         return true, nil
     }
 
     // Número da lib (>= 0) ou o erro dela.
-    num(n) {
+    num(n: int): (int?, error) {
         if n < 0 { return nil, this.lastError() }
         return n, nil
     }
 
     // Chama f(nil, 0); a lib entrega a saída (texto) pelo sink.
-    text(f) {
-        this._box.raw = false
-        this._box.text = nil
+    text(f: fn): (str?, error) {
+        const box = this._box
+        box.raw = false
+        box.text = nil
+        defer this._clearBox()
         const n = f(nil, 0)
         if n < 0 { return nil, this.lastError() }
-        const s = this._box.text
+        return box.text ?? "", nil
+    }
+
+    // Esvazia o sink depois de cada saída (chamado por defer).
+    _clearBox(): nil {
+        this._box.raw = false
         this._box.text = nil
-        return s ?? "", nil
+        return nil
     }
 
     // Como text(), mas a saída é JSON.
-    json(f) {
+    json(f: fn): (any, error) {
         const s = this.text(f)?
         const v = json.parse(s)?
         return v, nil
     }
 
     // Como text(), mas a saída são bytes (buffer).
-    bytes(f) {
-        this._box.raw = true
-        this._box.text = nil
+    bytes(f: fn): (buffer?, error) {
+        const box = this._box
+        box.raw = true
+        box.text = nil
+        defer this._clearBox()
         const n = f(nil, 0)
-        this._box.raw = false
+        box.raw = false
         if n < 0 { return nil, this.lastError() }
-        const b = this._box.text
-        this._box.text = nil
-        return b, nil
+        return box.text, nil
     }
 }
 
 // Recebe os eventos de <prefix>_dispatch pelo callback e os entrega já
 // decodificados: { ...json, bytes? } (bytes = payload binário, se houver).
 export struct Pump {
-    cb = nil
-    _box = nil
+    cb: any = nil
+    _box: map? = nil
 
     new() {
         const box = { items: [] }
@@ -363,7 +372,7 @@ export struct Pump {
 
     // Chama dispatch(cb) (que devolve quantos eventos entregou, ou < 0 em erro)
     // e devolve a lista de eventos recebidos.
-    take(dispatch, onError) {
+    take(dispatch: fn, onError: fn): (list?, error) {
         this._box.items = []
         const n = dispatch(this.cb)
         if n < 0 { return nil, onError() }
@@ -380,7 +389,7 @@ export struct Pump {
     // Espera até timeoutMs (-1 = sem limite) por eventos, em fatias de SLICE_MS
     // cedendo a vez às outras tarefas fg. Devolve a lista (vazia se o tempo
     // acabou) ou para quando alive() fica false.
-    wait(timeoutMs, dispatch, onError, alive = nil) {
+    wait(timeoutMs: int, dispatch: fn, onError: fn, alive: fn? = nil): (list?, error) {
         const deadline = deadlineOf(timeoutMs)
         while true {
             const slice = sliceFor(timeoutMs, deadline)
@@ -393,8 +402,9 @@ export struct Pump {
         return [], nil
     }
 
-    close() {
+    close(): nil {
         if this.cb != nil { this.cb.close() }
         this.cb = nil
+        return nil
     }
 }

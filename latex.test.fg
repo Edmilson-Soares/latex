@@ -70,12 +70,12 @@ test("lê um log do TeX", (): error => {
 })
 
 test("compile sem motor ou arquivo devolve erro claro", (): error => {
-    const [_r, err] = latex.compileFile("nao-existe.tex")
+    const _r, err = latex.compileFile("nao-existe.tex")
     expect(err != nil).toBe(true)
     const last = latex.lastResult()
     expect(last.ok).toBe(false)
     expect(typeof(last.error)).toBe("str")
-    const [_c, cerr] = latex.convert("nao-existe.pdf", { to: "png" })
+    const _c, cerr = latex.convert("nao-existe.pdf", { to: "png" })
     expect(cerr.message).toContain("não encontrado")
     return nil
 })
@@ -123,7 +123,7 @@ withEngine("compila um documento com \\input, pacote próprio e lê o PDF", (): 
     expect(text).toContain("referência")
 
     // Erro com linha.
-    const [_bad, err] = latex.compile("\\documentclass{article}\n\\begin{document}\n\\foo\n\\end{document}\n", { outdir: path.join(dir, "out"), jobname: "erro" })
+    const _bad, err = latex.compile("\\documentclass{article}\n\\begin{document}\n\\foo\n\\end{document}\n", { outdir: path.join(dir, "out"), jobname: "erro" })
     expect(err != nil).toBe(true)
     expect(err.message).toContain("Undefined control sequence")
     const last = latex.lastResult()

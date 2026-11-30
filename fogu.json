@@ -1,7 +1,7 @@
 {
   "name": "latex",
-  "version": "0.2.0",
-  "engines": { "fogu": ">=0.8.0" },
+  "version": "0.3.0",
+  "engines": { "fogu": ">=0.8.7" },
   "entry": "main.fg",
   "scripts": {
     "start": "fogu run main.fg",
