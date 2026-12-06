@@ -17,7 +17,7 @@ import json from "fogu:json"
 import fs from "fogu:fs"
 import time from "fogu:time"
 
-const _native = new Native("latex", "fogulatex", "flx", {
+let _native = new Native("latex", "fogulatex", "flx", {
     flx_version: [["buffer", "i64"], "i64"],
     flx_last_error: [["buffer", "i64"], "i64"],
     flx_set_sink: [["ptr"], "i32"],
@@ -33,7 +33,7 @@ const _native = new Native("latex", "fogulatex", "flx", {
     flx_pdf_info: [["str", "buffer", "i64"], "i64"],
     flx_pdf_text: [["str", "str", "buffer", "i64"], "i64"],
 }, "FOGU_LATEX_LIB")
-const _f = _native.api
+let _f = _native.api
 
 // No import: reconhece o sistema e a arquitetura e já carrega o binário
 // certo (native/<so>-<arch>/...). Se faltar, o erro volta na primeira chamada.
@@ -179,7 +179,7 @@ export struct Job {
 // fica em lastResult()).
 fn _runJob(kind: str, handle: int, options: map): (map?, error) {
     if handle < 0 { return nil, _native.lastError() }
-    const job = new Job(handle, kind, options.get("onEvent"), options.get("onOutput"))
+    let job = new Job(handle, kind, options.get("onEvent"), options.get("onOutput"))
     defer job.close()
     const done, err = job.wait(options.get("wait") ?? -1)
     if err != nil { return nil, err }
@@ -202,7 +202,7 @@ const _KEYS = {
 }
 
 fn _compileOpts(options: map): map {
-    const o = {}
+    let o = {}
     for k, v in options {
         const t = _KEYS.get(k)
         if t != nil { o[t] = v }
@@ -228,7 +228,7 @@ fn _compileOpts(options: map): map {
 // completo fica em lastResult().
 export fn compile(source: any, options: map = {}): (map?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     o.source = str(source)
     return _runJob("compile", _f.flx_compile(json.stringify(o)), options)
 }
@@ -236,7 +236,7 @@ export fn compile(source: any, options: map = {}): (map?, error) {
 // Compila um arquivo .tex (a pasta dele é a pasta de trabalho; outdir padrão = a mesma).
 export fn compileFile(file: any, options: map = {}): (map?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     o.file = str(file)
     return _runJob("compile", _f.flx_compile(json.stringify(o)), options)
 }
@@ -244,7 +244,7 @@ export fn compileFile(file: any, options: map = {}): (map?, error) {
 // Como compile(), mas devolve o Job sem esperar (use job.events()/wait()).
 export fn start(options: map = {}): (Job?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     if options.has("source") { o.source = str(options.source) }
     if options.has("file") { o.file = str(options.file) }
     const handle = _f.flx_compile(json.stringify(o))
@@ -261,7 +261,7 @@ export fn start(options: map = {}): (Job?, error) {
 // que o documento usa (precisa de internet; depois ficam no cache).
 export fn install(options: map = {}): (str?, error) {
     load()?
-    const o = {}
+    let o = {}
     for k in ["version", "dir", "url", "force"] {
         if options.has(k) { o[k] = options[k] }
     }
@@ -305,7 +305,7 @@ export fn pdfText(path: any, pages: list<int> = []): (str?, error) {
 // Devolve a lista de arquivos gerados.
 export fn convert(input: any, options: map = {}): (list?, error) {
     load()?
-    const o = { input: str(input) }
+    let o = { input: str(input) }
     for k in ["to", "outdir", "prefix", "dpi", "pages", "tool"] {
         if options.has(k) { o[k] = options[k] }
     }
@@ -329,7 +329,7 @@ export fn canConvert(to: str): (bool?, error) {
 
 // ---- texto e documentos ----------------------------------------------------
 
-const _ESC: map<str, str> = {}
+let _ESC: map<str, str> = {}
 _ESC["\\"] = "\\textbackslash{}"
 _ESC["{"] = "\\{"
 _ESC["}"] = "\\}"
@@ -343,7 +343,7 @@ _ESC["~"] = "\\textasciitilde{}"
 
 // Escapa texto comum para LaTeX (\ { } $ & # ^ _ % ~).
 export fn escape(text: any): str {
-    const out = []
+    let out = []
     for ch in str(text) { out.push(_ESC.get(ch) ?? ch) }
     return out.join("")
 }
@@ -588,7 +588,7 @@ export struct Document {
     enumerate(items: list): Document { return this._list("enumerate", items) }
 
     _list(kind: str, items: list): Document {
-        const lines = []
+        let lines = []
         for it in items { lines.push("  \\item " + escape(it)) }
         return this.env(kind, lines.join("\n"))
     }
@@ -603,7 +603,7 @@ export struct Document {
         const header = options.get("header") ?? true
         const rawCells = options.get("raw") ?? false
         const cell = (c) => rawCells ? str(c) : escape(c)
-        const lines = ["\\begin{tabular}{" + align + "}", "\\hline"]
+        let lines = ["\\begin{tabular}{" + align + "}", "\\hline"]
         for i, row in rows {
             let cells = row.map(cell)
             if header && i == 0 { cells = cells.map((c) => _cmd("textbf", c)) }
@@ -671,7 +671,7 @@ export struct Document {
 
     // O texto LaTeX completo.
     build(): str {
-        const out = [_cmdOpt("documentclass", this.classOptions, this.class)]
+        let out = [_cmdOpt("documentclass", this.classOptions, this.class)]
         for p in this._packages { out.push(p) }
         const hyper = this._hyperref()
         if hyper != nil { out.push(hyper) }

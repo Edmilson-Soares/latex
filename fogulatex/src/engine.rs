@@ -57,17 +57,25 @@ pub fn exe(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
 }
 
-/// Pasta padrão dos binários baixados (`tools/<plataforma>`), relativa ao cwd.
+/// Pasta padrão dos binários baixados (`tools/<plataforma>`), a partir do cwd.
+/// Devolvida sempre absoluta: o motor corre com o cwd na pasta do documento
+/// (compileFile), onde um caminho relativo como "tools/macos-x64/tectonic" não existe.
 pub fn tools_dir() -> PathBuf {
-    match std::env::var("FOGU_LATEX_TOOLS") {
+    let dir = match std::env::var("FOGU_LATEX_TOOLS") {
         Ok(d) if !d.is_empty() => PathBuf::from(d),
         _ => PathBuf::from("tools").join(platform()),
-    }
+    };
+    absolute(dir)
+}
+
+fn absolute(p: PathBuf) -> PathBuf {
+    if p.is_absolute() { return p; }
+    std::env::current_dir().map(|c| c.join(&p)).unwrap_or(p)
 }
 
 /// Pastas onde os binários são procurados, na ordem, antes do PATH.
 fn local_dirs() -> Vec<(PathBuf, &'static str)> {
-    let mut dirs = vec![(tools_dir(), "tools"), (PathBuf::from("tools"), "tools")];
+    let mut dirs = vec![(tools_dir(), "tools"), (absolute(PathBuf::from("tools")), "tools")];
     if cfg!(windows) {
         for base in ["C:\\texlive", "D:\\texlive"] {
             if let Ok(rd) = std::fs::read_dir(base) {

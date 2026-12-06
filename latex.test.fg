@@ -95,7 +95,7 @@ withEngine("compila um documento com \\input, pacote próprio e lê o PDF", (): 
     doc.toc().chapter("Um").label("cap:um").section("Olá").text("Olá 100%.").raw("\\fogu")
         .raw(`Entrada ${latex.indexEntry("Fogu")}${latex.indexEntry("FFI")} e referência ${latex.ref("cap:um")}.`)
         .chapter("Dois").input("cap1").printIndex()
-    const lines = []
+    let lines = []
     const r = doc.compile({
         outdir: path.join(dir, "out"),
         jobname: "teste",
