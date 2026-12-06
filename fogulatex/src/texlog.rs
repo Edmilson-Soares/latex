@@ -88,7 +88,28 @@ pub fn parse(log: &str) -> Report {
         let line = lines[i];
         let trimmed = line.trim_end();
 
-        if let Some(d) = file_line_error(trimmed) {
+        // tectonic: "warning: main.tex:12: Underfull \\hbox ..." é um aviso, não um erro
+        if let Some(rest) = trimmed.strip_prefix("warning: ") {
+            if let Some(mut d) = file_line_error(rest) {
+                if d.message.starts_with("Overfull \\") {
+                    r.overfull += 1;
+                    if r.overfull > 20 { i += 1; continue; }
+                    d.kind = "overfull";
+                } else if d.message.starts_with("Underfull \\") {
+                    r.underfull += 1;
+                    if r.underfull > 20 { i += 1; continue; }
+                    d.kind = "underfull";
+                } else {
+                    d.kind = "warning";
+                }
+                r.warnings.push(d);
+                i += 1;
+                continue;
+            }
+        }
+
+        // tectonic: "error: main.tex:12: Undefined control sequence" (sem o prefixo no nome do ficheiro)
+        if let Some(d) = file_line_error(trimmed.strip_prefix("error: ").unwrap_or(trimmed)) {
             r.errors.push(d);
             i += 1;
             continue;
@@ -229,5 +250,17 @@ mod tests {
         let t = parse("warning: bundle fetch slow\nerror: halted on potentially-recoverable error as specified\nerror: the TeX engine failed\n");
         assert_eq!(t.errors.len(), 1);
         assert_eq!(t.warnings.len(), 1);
+    }
+
+    #[test]
+    fn tectonic_prefixed_file_line_diags() {
+        let log = "warning: main.tex:79: Underfull \\hbox (badness 3701) in paragraph at lines 79--79\nwarning: main.tex:80: Overfull \\hbox (4.0pt too wide) in paragraph at lines 80--80\nwarning: main.tex:5: LaTeX Font Warning: Font shape undefined\nerror: main.tex:47: Undefined control sequence\n";
+        let r = parse(log);
+        assert_eq!(r.errors.len(), 1);
+        assert_eq!(r.errors[0].file.as_deref(), Some("main.tex"));
+        assert_eq!(r.errors[0].line, Some(47));
+        assert_eq!(r.underfull, 1);
+        assert_eq!(r.overfull, 1);
+        assert_eq!(r.warnings.len(), 3);
     }
 }
