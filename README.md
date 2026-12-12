@@ -36,7 +36,7 @@ o erro (com a lista de caminhos tentados) volta na primeira chamada que precisar
 | `macos-x64` | `native/macos-x64/libfogulatex.dylib` | incluído |
 | `macos-arm64` | `native/macos-arm64/libfogulatex.dylib` | incluído |
 
-**Instalação** (Fogu 0.8.7+): `fogu add Edmilson-Soares/latex@^0.3.0`. Os binários de `native/` vão
+**Instalação** (Fogu 0.8.11+): `fogu add Edmilson-Soares/latex`. Os binários de `native/` vão
 no repositório git, então a lib já funciona depois de instalada — sem Rust/cargo na máquina.
 
 Ordem de busca: o caminho passado a `load(path)`, a variável `FOGU_LATEX_LIB`,
@@ -62,7 +62,14 @@ sh build.sh                  # Linux/macOS/WSL: o sistema atual
 sh build.sh all              # Linux x64/arm64 e macOS x64/arm64 (cargo-zigbuild + zig)
 ```
 
-## Callbacks do fogu:ffi (requer Fogu 0.8.7+)
+## Fogu 0.8.11 (versão 0.4.0)
+
+Desde o Fogu 0.8.9, `const` congela o valor e tudo o que ele contém. Por isso:
+
+- Guarde com `let` o que muda por dentro: `let x = new ...`, `let [x, err] = f()`, listas e mapas.
+- A versão 0.3.0 desta lib não carrega no Fogu 0.8.9 ou mais novo. Use a 0.4.0.
+
+## Callbacks do fogu:ffi
 
 A camada nativa usa `ffi.callback` (veja `_native.fg`, igual em todas as libs deste repositório):
 
@@ -100,10 +107,10 @@ import latex from "./latex.fg"
 
 fn main() {
     latex.ensureEngine()?                      // usa o motor instalado ou baixa o Tectonic
-    const doc = latex.document({ packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Relatório" })
+    let doc = latex.document({ packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Relatório" })
     doc.section("Dados").text("Vendas: 100% & R$ 5").table([["Item", "Qtd"], ["Café", "2"]], { caption: "Compras" })
        .input("cap1")                          // importa cap1.tex
-    const r = doc.compile({
+    let r = doc.compile({
         outdir: "out", jobname: "relatorio",
         files: { "cap1.tex": "Capítulo importado.\n" },   // arquivos gravados junto do documento
         inputs: ["libs"],                                  // pastas com .sty/.cls/.bib/imagens

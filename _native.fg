@@ -1,5 +1,5 @@
 // _native.fg — carrega a parte nativa (cdylib Rust) de uma lib Fogu e
-// conversa com ela pelo fogu:ffi. Requer o Fogu 0.8.7 ou mais novo (MIN_FOGU).
+// conversa com ela pelo fogu:ffi. Requer o Fogu 0.8.11 ou mais novo (MIN_FOGU).
 // O mesmo arquivo é usado por todas as libs deste repositório.
 //
 // Instalação: os binários de cada plataforma vão no próprio repositório git
@@ -9,7 +9,7 @@
 //   native/linux-x64/lib<nome>.so      native/linux-arm64/lib<nome>.so
 //   native/macos-x64/lib<nome>.dylib   native/macos-arm64/lib<nome>.dylib
 //
-//   const native = new Native("sshserver", "fogussh", "fssh", SIGNATURES, "FOGU_SSH_LIB")
+//   let native = new Native("sshserver", "fogussh", "fssh", SIGNATURES, "FOGU_SSH_LIB")
 //   native.load()?                 // procura e abre a lib (uma vez)
 //   native.api.fssh_send(...)       // funções declaradas em SIGNATURES
 //   native.text((b, n) => native.api.fssh_version(b, n))?   // saída pelo sink
@@ -35,6 +35,9 @@
 // Fogu 0.8.7+: as funções e structs deste arquivo têm anotações de tipo
 // (verificadas na entrada e na saída de cada chamada, e pelo `fogu check`),
 // e as saídas pelo sink usam defer para limpar o estado em qualquer saída.
+//
+// Fogu 0.8.9+: `const` congela o valor (e tudo o que ele contém). O que muda
+// depois de declarado — estas structs, listas e mapas — usa `let`.
 import ffi from "fogu:ffi"
 import fs from "fogu:fs"
 import json from "fogu:json"
@@ -47,10 +50,10 @@ import time from "fogu:time"
 export const SLICE_MS: int = 10
 
 // Versão mínima do Fogu para as libs deste repositório.
-export const MIN_FOGU: str = "0.8.7"
+export const MIN_FOGU: str = "0.8.11"
 
 fn _ver(v: any): list<int> {
-    const out: list<int> = []
+    let out: list<int> = []
     for p in str(v ?? "0").split("-")[0].split(".") {
         const n, _e = int(p)
         out.push(n ?? 0)
@@ -113,7 +116,7 @@ export fn deadlineOf(timeoutMs: int): float {
 export fn waitLoop(timeoutMs: int, attempt: fn): (any, error) {
     const deadline = deadlineOf(timeoutMs)
     while true {
-        const r = attempt(sliceFor(timeoutMs, deadline))?
+        let r = attempt(sliceFor(timeoutMs, deadline))?
         if r != nil && !(typeof(r) == "list" && len(r) == 0) { return r, nil }
         if timeoutMs >= 0 && time.monotonic() >= deadline { return r, nil }
         if _coop { yieldNow() }
@@ -208,7 +211,7 @@ export struct Native {
     candidates(explicit: str? = nil): list<str> {
         const file = this.fileName()
         const plat = platform()
-        const out: list<str> = []
+        let out: list<str> = []
         const add = (p) => {
             if p == nil { return }
             if fs.isDir(p) { out.push(path.join(p, file)) } else { out.push(p) }
@@ -241,7 +244,7 @@ export struct Native {
         if this.oses != nil && !this.oses.contains(system.info.os) {
             return nil, error(`${this.pkg}: não funciona em ${platform()} (sistemas suportados: ${this.oses.join(", ")})`)
         }
-        const tried = []
+        let tried = []
         for p in this.candidates(explicit) {
             if !fs.isFile(p) {
                 if !tried.contains(p) { tried.push(p) }
@@ -258,7 +261,7 @@ export struct Native {
                 return nil, derr
             }
             // O sink guarda a última saída; quem chamou a lê logo em seguida.
-            const box = { text: nil, raw: false }
+            let box = { text: nil, raw: false }
             this._box = box
             this._sink = ffi.callback(fn(p, n) {
                 if box.raw { box.text = ffi.bytes(p, n) } else { box.text = ffi.string(p, n) }
@@ -317,7 +320,7 @@ export struct Native {
 
     // Chama f(nil, 0); a lib entrega a saída (texto) pelo sink.
     text(f: fn): (str?, error) {
-        const box = this._box
+        let box = this._box
         box.raw = false
         box.text = nil
         defer this._clearBox()
@@ -336,13 +339,13 @@ export struct Native {
     // Como text(), mas a saída é JSON.
     json(f: fn): (any, error) {
         const s = this.text(f)?
-        const v = json.parse(s)?
+        let v = json.parse(s)?
         return v, nil
     }
 
     // Como text(), mas a saída são bytes (buffer).
     bytes(f: fn): (buffer?, error) {
-        const box = this._box
+        let box = this._box
         box.raw = true
         box.text = nil
         defer this._clearBox()
@@ -360,7 +363,7 @@ export struct Pump {
     _box: map? = nil
 
     new() {
-        const box = { items: [] }
+        let box = { items: [] }
         this._box = box
         this.cb = ffi.callback(fn(j, jn, b, bn) {
             let bin = nil
@@ -376,9 +379,9 @@ export struct Pump {
         this._box.items = []
         const n = dispatch(this.cb)
         if n < 0 { return nil, onError() }
-        const out = []
+        let out = []
         for it in this._box.items {
-            const ev = json.parse(it[0])?
+            let ev = json.parse(it[0])?
             if it[1] != nil { ev.bytes = it[1] }
             out.push(ev)
         }
@@ -393,7 +396,7 @@ export struct Pump {
         const deadline = deadlineOf(timeoutMs)
         while true {
             const slice = sliceFor(timeoutMs, deadline)
-            const evs = this.take((cb) => dispatch(slice, cb), onError)?
+            let evs = this.take((cb) => dispatch(slice, cb), onError)?
             if len(evs) > 0 { return evs, nil }
             if alive != nil && !alive() { return [], nil }
             if timeoutMs >= 0 && time.monotonic() >= deadline { return [], nil }

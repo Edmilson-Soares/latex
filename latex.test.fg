@@ -24,7 +24,7 @@ test("carrega a lib nativa", (): error => {
 
 test("escape e Document.build", (): error => {
     expect(latex.escape("100% & R$ 5 #1 a_b {x} ~ ^ \\")).toBe("100\\% \\& R\\$ 5 \\#1 a\\_b \\{x\\} \\textasciitilde{} \\textasciicircum{} \\textbackslash{}")
-    const doc = latex.document({ class: "article", classOptions: "a4paper", packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Olá & tchau", author: "\\textsc{Fogu}", date: "\\today" })
+    let doc = latex.document({ class: "article", classOptions: "a4paper", packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Olá & tchau", author: "\\textsc{Fogu}", date: "\\today" })
     doc.section("Intro").text("50% off").input("cap1").itemize(["a", "b_c"]).table([["x", "y"], ["1", "2"]], { align: "lr" }).math("x^2", true)
     const tex = doc.build()
     expect(tex.starts_with("\\documentclass[a4paper]{article}\n\\usepackage{graphicx}\n\\usepackage[margin=2cm]{geometry}\n")).toBe(true)
@@ -38,7 +38,7 @@ test("escape e Document.build", (): error => {
     expect(latex.babelName("ngerman")).toBe("ngerman")
 
     // Estrutura: sumário, capítulos, apêndice, índice, hyperref, trechos.
-    const rep = latex.document({ class: "report", title: "Livro & Cia", author: "Eu", hyperref: { colorlinks: true }, index: true })
+    let rep = latex.document({ class: "report", title: "Livro & Cia", author: "Eu", hyperref: { colorlinks: true }, index: true })
     rep.toc().listOfFigures().abstract("Resumo 100%").chapter("Um").label("cap:um").section("Sec").text("x")
         .raw(`Veja ${latex.ref("cap:um")}${latex.footnote("nota & tal")} e ${latex.indexEntry("Fogu!FFI")}.`)
         .code("let x = 1 % 2").quote("Dito.").appendix().chapter("Extra").printIndex()
@@ -91,11 +91,11 @@ withEngine("compila um documento com \\input, pacote próprio e lê o PDF", (): 
     // report com sumário, capítulos, referência cruzada e índice remissivo
     // (gerado pelo makeindex interno quando não há makeindex): precisa de
     // passes extras, que a lib faz sozinha.
-    const doc = latex.document({ class: "report", packages: ["fogustyle"], title: "Teste fogulatex", hyperref: true, index: true })
+    let doc = latex.document({ class: "report", packages: ["fogustyle"], title: "Teste fogulatex", hyperref: true, index: true })
     doc.toc().chapter("Um").label("cap:um").section("Olá").text("Olá 100%.").raw("\\fogu")
         .raw(`Entrada ${latex.indexEntry("Fogu")}${latex.indexEntry("FFI")} e referência ${latex.ref("cap:um")}.`)
         .chapter("Dois").input("cap1").printIndex()
-    const lines = []
+    let lines = []
     const r = doc.compile({
         outdir: path.join(dir, "out"),
         jobname: "teste",

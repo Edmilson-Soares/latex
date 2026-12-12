@@ -17,7 +17,7 @@ import json from "fogu:json"
 import fs from "fogu:fs"
 import time from "fogu:time"
 
-const _native = new Native("latex", "fogulatex", "flx", {
+let _native = new Native("latex", "fogulatex", "flx", {
     flx_version: [["buffer", "i64"], "i64"],
     flx_last_error: [["buffer", "i64"], "i64"],
     flx_set_sink: [["ptr"], "i32"],
@@ -33,7 +33,7 @@ const _native = new Native("latex", "fogulatex", "flx", {
     flx_pdf_info: [["str", "buffer", "i64"], "i64"],
     flx_pdf_text: [["str", "str", "buffer", "i64"], "i64"],
 }, "FOGU_LATEX_LIB")
-const _f = _native.api
+let _f = _native.api
 
 // No import: reconhece o sistema e a arquitetura e já carrega o binário
 // certo (native/<so>-<arch>/...). Se faltar, o erro volta na primeira chamada.
@@ -76,19 +76,19 @@ export fn tools(withVersion: bool = false): (map?, error) {
 
 // Motores TeX encontrados, na ordem de preferência: [{ name, path, ... }].
 export fn engines(): (list?, error) {
-    const t = tools()?
+    let t = tools()?
     return t.engines, nil
 }
 
 // Nome do motor que compile() vai usar (tectonic, pdflatex...), ou nil.
 export fn engine(): (str?, error) {
-    const list = engines()?
+    let list = engines()?
     if len(list) == 0 { return nil, nil }
     return list[0].name, nil
 }
 
 export fn hasEngine(): (bool?, error) {
-    const e = engine()?
+    let e = engine()?
     return e != nil, nil
 }
 
@@ -125,7 +125,7 @@ export struct Job {
     events(timeoutMs: duration | int | nil = 0, max: int = 64): (list?, error) {
         if this.handle == 0 { return [], nil }
         const h = this.handle
-        const evs = this._pump.wait(ms(timeoutMs),
+        let evs = this._pump.wait(ms(timeoutMs),
             (slice, cb) => _f.flx_dispatch(h, slice, max, cb),
             () => _native.lastError(),
             () => this.handle != 0)?
@@ -142,7 +142,7 @@ export struct Job {
         const limit = ms(timeout)
         const deadline = time.monotonic() + float(limit) / 1000.0
         while this.done == nil {
-            const evs = this.events(200)?
+            let evs = this.events(200)?
             for ev in evs {
                 if this.onEvent != nil { this.onEvent(ev) }
                 if ev["type"] == "output" && this.onOutput != nil { this.onOutput(ev.line, ev) }
@@ -157,7 +157,7 @@ export struct Job {
     // O evento done se o job já terminou, senão nil (não espera).
     result(): (map?, error) {
         if this.done != nil { return this.done, nil }
-        const s = _native.text((b, n) => _f.flx_result(this.handle, b, n))?
+        let s = _native.text((b, n) => _f.flx_result(this.handle, b, n))?
         if s == "" { return nil, nil }
         this.done = json.parse(s)?
         return this.done, nil
@@ -179,9 +179,9 @@ export struct Job {
 // fica em lastResult()).
 fn _runJob(kind: str, handle: int, options: map): (map?, error) {
     if handle < 0 { return nil, _native.lastError() }
-    const job = new Job(handle, kind, options.get("onEvent"), options.get("onOutput"))
+    let job = new Job(handle, kind, options.get("onEvent"), options.get("onOutput"))
     defer job.close()
-    const done, err = job.wait(options.get("wait") ?? -1)
+    let done, err = job.wait(options.get("wait") ?? -1)
     if err != nil { return nil, err }
     _last = done
     if done.ok != true {
@@ -202,12 +202,12 @@ const _KEYS = {
 }
 
 fn _compileOpts(options: map): map {
-    const o = {}
+    let o = {}
     for k, v in options {
-        const t = _KEYS.get(k)
+        let t = _KEYS.get(k)
         if t != nil { o[t] = v }
     }
-    const timeout = options.get("timeout") ?? options.get("timeout_ms")
+    let timeout = options.get("timeout") ?? options.get("timeout_ms")
     if timeout != nil { o.timeout_ms = ms(timeout) }
     return o
 }
@@ -228,7 +228,7 @@ fn _compileOpts(options: map): map {
 // completo fica em lastResult().
 export fn compile(source: any, options: map = {}): (map?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     o.source = str(source)
     return _runJob("compile", _f.flx_compile(json.stringify(o)), options)
 }
@@ -236,7 +236,7 @@ export fn compile(source: any, options: map = {}): (map?, error) {
 // Compila um arquivo .tex (a pasta dele é a pasta de trabalho; outdir padrão = a mesma).
 export fn compileFile(file: any, options: map = {}): (map?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     o.file = str(file)
     return _runJob("compile", _f.flx_compile(json.stringify(o)), options)
 }
@@ -244,7 +244,7 @@ export fn compileFile(file: any, options: map = {}): (map?, error) {
 // Como compile(), mas devolve o Job sem esperar (use job.events()/wait()).
 export fn start(options: map = {}): (Job?, error) {
     load()?
-    const o = _compileOpts(options)
+    let o = _compileOpts(options)
     if options.has("source") { o.source = str(options.source) }
     if options.has("file") { o.file = str(options.file) }
     const handle = _f.flx_compile(json.stringify(o))
@@ -261,25 +261,25 @@ export fn start(options: map = {}): (Job?, error) {
 // que o documento usa (precisa de internet; depois ficam no cache).
 export fn install(options: map = {}): (str?, error) {
     load()?
-    const o = {}
+    let o = {}
     for k in ["version", "dir", "url", "force"] {
         if options.has(k) { o[k] = options[k] }
     }
-    const timeout = options.get("timeout")
+    let timeout = options.get("timeout")
     if timeout != nil { o.timeout_ms = ms(timeout) }
-    const onProgress = options.get("onProgress")
-    const opts = { onEvent: (ev) => {
+    let onProgress = options.get("onProgress")
+    let opts = { onEvent: (ev) => {
         if ev["type"] == "progress" && onProgress != nil { onProgress(ev) }
-        const cb = options.get("onEvent")
+        let cb = options.get("onEvent")
         if cb != nil { cb(ev) }
     } }
-    const done = _runJob("install", _f.flx_install(json.stringify(o)), opts)?
+    let done = _runJob("install", _f.flx_install(json.stringify(o)), opts)?
     return done.path, nil
 }
 
 // Garante um motor: devolve o nome do instalado, ou baixa o Tectonic.
 export fn ensureEngine(options: map = {}): (str?, error) {
-    const e = engine()?
+    let e = engine()?
     if e != nil { return e, nil }
     install(options)?
     return "tectonic", nil
@@ -305,31 +305,31 @@ export fn pdfText(path: any, pages: list<int> = []): (str?, error) {
 // Devolve a lista de arquivos gerados.
 export fn convert(input: any, options: map = {}): (list?, error) {
     load()?
-    const o = { input: str(input) }
+    let o = { input: str(input) }
     for k in ["to", "outdir", "prefix", "dpi", "pages", "tool"] {
         if options.has(k) { o[k] = options[k] }
     }
-    const timeout = options.get("timeout")
+    let timeout = options.get("timeout")
     if timeout != nil { o.timeout_ms = ms(timeout) }
-    const done = _runJob("convert", _f.flx_convert(json.stringify(o)), options)?
+    let done = _runJob("convert", _f.flx_convert(json.stringify(o)), options)?
     return done.files, nil
 }
 
 // Conversores de PDF encontrados: [{ name, path }].
 export fn converters(): (list?, error) {
-    const t = tools()?
+    let t = tools()?
     return t.converters, nil
 }
 
 // Há ferramenta para convert(..., { to }) gerar esse formato ("png", "jpg", "svg", "txt", "ps")?
 export fn canConvert(to: str): (bool?, error) {
-    const t = tools()?
+    let t = tools()?
     return len(t.formats.get(to) ?? []) > 0, nil
 }
 
 // ---- texto e documentos ----------------------------------------------------
 
-const _ESC: map<str, str> = {}
+let _ESC: map<str, str> = {}
 _ESC["\\"] = "\\textbackslash{}"
 _ESC["{"] = "\\{"
 _ESC["}"] = "\\}"
@@ -343,7 +343,7 @@ _ESC["~"] = "\\textasciitilde{}"
 
 // Escapa texto comum para LaTeX (\ { } $ & # ^ _ % ~).
 export fn escape(text: any): str {
-    const out = []
+    let out = []
     for ch in str(text) { out.push(_ESC.get(ch) ?? ch) }
     return out.join("")
 }
@@ -396,9 +396,9 @@ export fn babelName(lang: any): str { return _BABEL.get(str(lang)) ?? str(lang) 
 
 // Monta um documento LaTeX por partes e compila. Texto comum passa por
 // escape(); raw() e preamble() entram como estão.
-//   const doc = latex.document({ class: "article", packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Relatório" })
+//   let doc = latex.document({ class: "article", packages: ["graphicx", ["geometry", "margin=2cm"]], title: "Relatório" })
 //   doc.section("Introdução").text("Olá, 100% Fogu & LaTeX.").input("cap1")
-//   const r = doc.compile({ outdir: "out", jobname: "relatorio", files: { "cap1.tex": "..." } })?
+//   let r = doc.compile({ outdir: "out", jobname: "relatorio", files: { "cap1.tex": "..." } })?
 export struct Document {
     class: str = "article"
     classOptions: str = ""
@@ -431,7 +431,7 @@ export struct Document {
         this._packages = []
         this._preamble = []
         this._body = []
-        const lang = options.get("lang")
+        let lang = options.get("lang")
         if lang != nil {
             const langs = typeof(lang) == "list" ? lang : [lang]
             this.usePackage("babel", langs.map(babelName).join(","))
@@ -440,7 +440,7 @@ export struct Document {
             if typeof(p) == "list" { this.usePackage(p[0], p[1]) } else { this.usePackage(p) }
         }
         if this.index { this.usePackage("makeidx").preamble("\\makeindex") }
-        const pre = options.get("preamble")
+        let pre = options.get("preamble")
         if pre != nil { this._preamble.push(str(pre)) }
     }
 
@@ -448,7 +448,7 @@ export struct Document {
     // título e o autor do documento nos metadados do PDF.
     _hyperref(): str? {
         if this.hyperref == nil || this.hyperref == false { return nil }
-        const opts = ["hidelinks"]
+        let opts = ["hidelinks"]
         if typeof(this.hyperref) == "map" {
             for k, v in this.hyperref {
                 if v == true { opts.push(k) } else if v != false && v != nil { opts.push(k + "=" + str(v)) }
@@ -567,7 +567,7 @@ export struct Document {
 
     // \section (level 1), \subsection (2), \subsubsection (3), \paragraph (4). starred = sem numeração.
     section(title: any, level: int = 1, starred: bool = false): Document {
-        const names = ["section", "subsection", "subsubsection", "paragraph"]
+        let names = ["section", "subsection", "subsubsection", "paragraph"]
         let idx = level - 1
         if idx < 0 { idx = 0 }
         if idx > 3 { idx = 3 }
@@ -588,7 +588,7 @@ export struct Document {
     enumerate(items: list): Document { return this._list("enumerate", items) }
 
     _list(kind: str, items: list): Document {
-        const lines = []
+        let lines = []
         for it in items { lines.push("  \\item " + escape(it)) }
         return this.env(kind, lines.join("\n"))
     }
@@ -599,11 +599,11 @@ export struct Document {
     table(rows: list<list>, options: map = {}): Document {
         if len(rows) == 0 { return this }
         const cols = len(rows[0])
-        const align = options.get("align") ?? "l".repeat(cols)
-        const header = options.get("header") ?? true
-        const rawCells = options.get("raw") ?? false
+        let align = options.get("align") ?? "l".repeat(cols)
+        let header = options.get("header") ?? true
+        let rawCells = options.get("raw") ?? false
         const cell = (c) => rawCells ? str(c) : escape(c)
-        const lines = ["\\begin{tabular}{" + align + "}", "\\hline"]
+        let lines = ["\\begin{tabular}{" + align + "}", "\\hline"]
         for i, row in rows {
             let cells = row.map(cell)
             if header && i == 0 { cells = cells.map((c) => _cmd("textbf", c)) }
@@ -613,7 +613,7 @@ export struct Document {
         lines.push("\\hline")
         lines.push("\\end{tabular}")
         let body = lines.join("\n")
-        const caption = options.get("caption")
+        let caption = options.get("caption")
         if caption != nil || options.has("label") {
             let extra = "\\centering\n" + body
             if caption != nil { extra = extra + "\n" + _cmd("caption", escape(caption)) }
@@ -626,9 +626,9 @@ export struct Document {
 
     // \includegraphics[width=...]{path} (requer graphicx). options: width ("0.8\textwidth"), caption, label.
     image(path: any, options: map = {}): Document {
-        const width = options.get("width") ?? "0.8\\textwidth"
-        const inc = _cmdOpt("includegraphics", "width=" + width, str(path))
-        const caption = options.get("caption")
+        let width = options.get("width") ?? "0.8\\textwidth"
+        let inc = _cmdOpt("includegraphics", "width=" + width, str(path))
+        let caption = options.get("caption")
         if caption != nil || options.has("label") {
             let extra = "\\centering\n" + inc
             if caption != nil { extra = extra + "\n" + _cmd("caption", escape(caption)) }
@@ -671,9 +671,9 @@ export struct Document {
 
     // O texto LaTeX completo.
     build(): str {
-        const out = [_cmdOpt("documentclass", this.classOptions, this.class)]
+        let out = [_cmdOpt("documentclass", this.classOptions, this.class)]
         for p in this._packages { out.push(p) }
-        const hyper = this._hyperref()
+        let hyper = this._hyperref()
         if hyper != nil { out.push(hyper) }
         for p in this._preamble { out.push(p) }
         if this.title != nil { out.push(_cmd("title", _textOrTex(this.title))) }
